@@ -1,5 +1,7 @@
 # 📦 zeroskim Packages
 
+> **Status: development stopped (October 6, 2026).** Both packages are frozen at v2.0.0, the final release. No new features are planned. zeroskim now lives on as the two standalone scripts (`zeroskim.py`, `zeroskim_gate.py`) used for hard gating and validation; see the [README](./README.md).
+
 zeroskim is available as both a **Python (pip)** and **Node.js (npm)** package.
 
 ## Python (pip)
