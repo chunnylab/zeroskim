@@ -1,13 +1,13 @@
-# 🛡 zeroskim
+# zeroskim
 
 ![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)
 ![Node.js 18+](https://img.shields.io/badge/node-18%2B-brightgreen.svg)
 ![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)
 ![Category: AI Agents](https://img.shields.io/badge/Category-AI_Agents-purple.svg)
 
-**Stop AI agents from skimming skill files. zeroskim forces full reads, intelligently caches context, and hard-blocks execution if the agent attempts a shortcut, preventing costly mistakes in production AI systems.**
+Stop AI agents from skimming skill files. zeroskim forces full reads, caches context per session, and hard-blocks execution if an agent tries to skip a required read or workflow step.
 
-> *zeroskim = Zero Tolerance for Skimming.*
+> zeroskim = Zero Tolerance for Skimming.
 
 ---
 
@@ -19,47 +19,51 @@ The pip and npm packages stay at v2.0.0, the final release. I will fix a bug onl
 
 ---
 
-## 📑 Table of Contents
+## Table of Contents
+
 - [Status](#status-development-stopped-october-6-2026)
 - [The Problem](#the-problem)
 - [The Solution: 3-Layer Protection](#the-solution-3-layer-protection)
-- [⚙️ Architecture & How It Works](#️-architecture--how-it-works)
-- [📦 Installation](#-installation)
-- [🚀 One-Prompt Install for AI Agents](#-one-prompt-install-for-ai-agents)
-- [Quick Start & Usage](#quick-start--usage)
-- [🛡 Safety & Auto-Maintenance](#-safety--auto-maintenance)
-- [🇹🇭 zeroskim (ภาษาไทย)](#-zeroskim-ภาษาไทย)
+- [Architecture and How It Works](#architecture-and-how-it-works)
+- [Installation](#installation)
+- [One-Prompt Install for AI Agents](#one-prompt-install-for-ai-agents)
+- [Quick Start and Usage](#quick-start-and-usage)
+- [Safety and Auto-Maintenance](#safety-and-auto-maintenance)
+- [zeroskim (ภาษาไทย)](#zeroskim-ภาษาไทย)
 
 ---
 
 ## The Problem
 
-AI agents utilizing skill-based architectures (OpenClaw, Claude, GPT, etc.) face a recurring dilemma every time they initialize a new session:
+AI agents using skill-based architectures (OpenClaw, Claude, GPT, etc.) hit the same four failure modes whenever a new session starts:
 
-- **Skip reading entirely** → Miss critical directives, leading to invalid parameters, skipped steps, and broken workflows.
-- **Read everything repeatedly** → Burn thousands of tokens re-reading files that haven't changed.
-- **Partial reads (Skimming)** → The silent killer. Causes unpredictable failures due to incomplete context.
-- **Fake memory (Hallucination)** → The agent confidently claims it remembers the rules, even though its memory was just wiped.
+| Failure mode | What goes wrong |
+| :--- | :--- |
+| Skip reading entirely | Misses required directives, causing invalid parameters, skipped steps, and broken workflows. |
+| Read everything repeatedly | Burns thousands of tokens re-reading files that have not changed. |
+| Partial reads (skimming) | Causes unpredictable failures from incomplete context. |
+| Fake memory (hallucination) | The agent claims it remembers rules even after its session memory was cleared. |
 
-When scaling to dozens of skills with extensive manuals, token burn and error rates scale exponentially. **Skimming is the silent killer of AI agent reliability.**
+Once a workspace grows to dozens of skills with long manuals, both token burn and failure rates climb fast.
 
 ## The Solution: 3-Layer Protection
 
 ### Layer 1: Soft Gate (Agent Discipline)
-zeroskim acts as a smart, session-aware cache between your agent and its skill files:
-1. **Initial read** → Outputs full file content and records a SHA256 fingerprint.
-2. **File unchanged** → Outputs a 5-line metadata summary (**~97% fewer tokens**).
-3. **Session isolation** → Separates cache per session ID, completely preventing hallucination after a chat reset.
+
+zeroskim sits as a session-aware cache between your agent and its skill files. On the first read, it outputs the full file content and records a SHA256 fingerprint. When the file has not changed, it outputs a 5-line metadata summary (~97% fewer tokens). Each session ID gets its own cache file, which stops agents from claiming stale memory after a chat reset.
 
 ### Layer 2: Hard Gate for File Reads (Script Enforcement)
-If the agent attempts to skim or skip zeroskim entirely, the script immediately blocks execution:
+
+If the agent tries to skim or skip zeroskim, the skill script blocks execution immediately:
+
 ```text
-❌ ZEROSKIM BLOCK: Skill not found in read-cache. Run zeroskim first.
- → Run: npx zeroskim send-recording-line
+ZEROSKIM BLOCK: Skill not found in read-cache. Run zeroskim first.
+ -> Run: npx zeroskim send-recording-line
 ```
 
 ### Layer 3: Hard Gate for Step Completion (`require_step_done`)
-Even after reading the SKILL.md, agents may skip required workflow steps (e.g., reading comments before posting). `require_step_done` verifies that a step was **actually performed** by checking if the step name appears in today's agent log:
+
+Even after reading `SKILL.md`, agents sometimes skip required workflow steps (such as reading comments before posting). `require_step_done` verifies that a step was actually performed by checking if the step name appears in today's agent log:
 
 ```python
 from zeroskim_gate import require_zeroskim, require_step_done
@@ -72,25 +76,21 @@ require_step_done("my-skill", "read-comments")
 ```
 
 ```text
-✅ Step OK: 'read-comments' found in 2026-05-22.md
+Step OK: 'read-comments' found in 2026-05-22.md
 ```
 
-**How it works:**
-1. Auto-discovers the skill's log file (no config needed)
-2. Reads today's log
-3. Searches for the step name (supports hyphen/underscore/space variants)
-4. Found → pass. Not found → block with clear error message.
+It auto-discovers the skill's log file with no extra config, reads today's log, and searches for the step name (matching hyphen, underscore, or space variants). If found, execution continues; if missing, the script blocks with a fix message:
 
 ```text
-🛑 STEP BLOCK: Step 'read-comments' not found in today's logs (2026-05-22).
+STEP BLOCK: Step 'read-comments' not found in today's logs (2026-05-22).
    Skill: my-skill
    Required step: read-comments
    Fix: Complete 'read-comments' and log it, then try again.
 ```
 
-## ⚙️ Architecture & How It Works
+## Architecture and How It Works
 
-zeroskim works through a simple but highly effective **3-step hash-based read gate**:
+zeroskim runs a 3-step hash-based read gate:
 
 ```text
 ┌─────────────────────────────────────┐
@@ -98,15 +98,15 @@ zeroskim works through a simple but highly effective **3-step hash-based read ga
 └─────────────┬───────────────────────┘
               ▼
 ┌─────────────────────────┐
-│ 1. Find SKILL.md        │ → Searches in workspace & app skills
-└─────────────┬───────────┘   (Supports - and _ naming conventions)
+│ 1. Find SKILL.md        │ -> Searches in workspace & app skills
+└─────────────┬───────────┘    (Supports - and _ naming conventions)
               ▼
 ┌─────────────────────────┐
-│ 2. Compute SHA256 Hash  │ → Chunked read (8192 bytes), zero memory bloat
+│ 2. Compute SHA256 Hash  │ -> Chunked read (8192 bytes), low memory
 └─────────────┬───────────┘
               ▼
 ┌─────────────────────────┐
-│ 3. Compare State        │ → Loads session-specific state file
+│ 3. Compare State        │ -> Loads session-specific state file
 └─────────────┬───────────┘
               │
      ┌────────┴────────┐
@@ -120,19 +120,19 @@ zeroskim works through a simple but highly effective **3-step hash-based read ga
 └──────────┘    └──────────────────┘
 ```
 
-### 🔄 3 Reading States (Token Management)
+### 3 Reading States (Token Management)
 
-zeroskim drastically reduces token burn by determining exactly what the agent needs to see:
+zeroskim cuts token usage by sending full content only when the agent actually needs it:
 
 | State | Condition | Output | Token Usage |
 | :--- | :--- | :--- | :--- |
-| **📖 FIRST READ** | Never read in this session | Full Content | **High** (Necessary) |
-| **⚠️ CHANGED** | Read before, but file hash changed | Full Content | **High** (Necessary) |
-| **✅ UNCHANGED** | Read before, hash matched perfectly | Metadata only (5 lines) | **Minimal** (Token Saver) |
+| FIRST READ | Never read in this session | Full Content | High (necessary) |
+| ⚠️ CHANGED | Read before, but file hash changed | Full Content | High (necessary) |
+| ✅ UNCHANGED | Read before, hash matched | Metadata only (5 lines) | Minimal |
 
-### 📦 State Management
+### State Management
 
-Read history is securely tracked in `.zeroskim-state.json`. Each session maintains its own state file to isolate context windows:
+Read history is stored in `.zeroskim-state.json`, with one state file per session to isolate context windows:
 
 ```json
 {
@@ -145,18 +145,20 @@ Read history is securely tracked in `.zeroskim-state.json`. Each session maintai
 }
 ```
 
-State files are session-specific (e.g. `.zeroskim-state-session-abc123.json`), ensuring that each conversation maintains its own read cache. When a new session starts, the cache is empty, forcing a fresh first read and preventing hallucinated context from bleeding across sessions.
+State files are session-specific (for example, `.zeroskim-state-session-abc123.json`). When a new session starts, its cache is empty, forcing a fresh first read so context never bleeds across conversations.
 
-## 📦 Installation
+## Installation
 
-zeroskim can be installed as a modern package or used as a standalone script.
+zeroskim can be installed as a package or downloaded as standalone scripts.
 
 ### Option A: Install as Package (Recommended)
 
-**For Python (PyPI):**
+Python (PyPI):
+
 ```bash
 pip install zeroskim
 ```
+
 ```python
 from zeroskim import zeroskim, require_zeroskim
 
@@ -168,10 +170,12 @@ result = zs.read("my-skill", session_id="abc123")
 require_zeroskim("my-skill", workspace_dir="/path/to/workspace")
 ```
 
-**For Node.js (npm):**
+Node.js (npm):
+
 ```bash
 npm install zeroskim
 ```
+
 ```javascript
 const { zeroskim, requirezeroskim } = require('zeroskim');
 
@@ -183,11 +187,11 @@ const result = zs.read('my-skill', { sessionId: 'abc123' });
 requirezeroskim('my-skill', { workspaceDir: '/path/to/workspace' });
 ```
 
-📖 Full API documentation: [`PACKAGE.md`](./PACKAGE.md)
+Full API documentation: [`PACKAGE.md`](./PACKAGE.md)
 
 ### Option B: Standalone Script (Direct Download)
 
-If you prefer not to use package managers, you can download the core scripts directly into your project's workspace using `curl`:
+If you prefer not to use package managers, download the two core scripts into your workspace with `curl`:
 
 ```bash
 # Download the main script and the gate enforcement
@@ -195,7 +199,7 @@ curl -O https://raw.githubusercontent.com/chunnytechmate/zeroskim/main/zeroskim.
 curl -O https://raw.githubusercontent.com/chunnytechmate/zeroskim/main/zeroskim_gate.py
 ```
 
-Then, import the gate directly into your skill scripts:
+Then import the gate directly into your skill scripts:
 
 ```python
 import sys, os
@@ -207,10 +211,9 @@ require_zeroskim("your-skill-name", session_id=os.environ.get("OPENCLAW_SESSION_
 
 ### Option C: Docker Environments
 
-If your AI agent runs inside a Docker container, zeroskim is fully equipped to handle containerized environments via configuration variables.
+When your AI agent runs inside a Docker container, configure zeroskim with environment variables and mounted volumes.
 
-**1. Set Environment Variables:**
-Configure these variables in your `Dockerfile` or `docker-compose.yml` so zeroskim knows where to store its cache and locate scripts:
+1. Set environment variables in your `Dockerfile` or `docker-compose.yml`:
 
 ```yaml
 environment:
@@ -221,8 +224,7 @@ environment:
   - ZEROSKIM_MAX_AGE_MY_SKILL=60
 ```
 
-**2. Ensure Volumes are Mounted:**
-Since zeroskim needs to read your SKILL.md files and persist its cache across container restarts, ensure your workspace is mounted as a volume:
+2. Mount your workspace and scripts so zeroskim can read `SKILL.md` files and keep its cache across container restarts:
 
 ```yaml
 volumes:
@@ -230,28 +232,28 @@ volumes:
   - ./local_scripts:/app/scripts
 ```
 
-## 🚀 One-Prompt Install for AI Agents
+## One-Prompt Install for AI Agents
 
-Copy this snippet to your `AGENTS.md` or the agent's System Prompt to enforce strict discipline:
+Copy this snippet into your `AGENTS.md` or system prompt to enforce the rules:
 
 ```markdown
-## ⚠️ zeroskim: Anti-Skimming Skill Read System
+## zeroskim: Anti-Skimming Skill Read System
 
-You MUST follow these rules. No exceptions. Skimming kills reliability.
+You MUST follow these rules. No exceptions. Skimming breaks workflows.
 
 ### Rule 1: Always use zeroskim before using any skill
-Before executing ANY skill, you must always run:
+Before executing ANY skill, run:
   zeroskim <skill_name> [--session <id>]
 
 - NEVER read SKILL.md directly using standard read tools. Always route through zeroskim.
-- If the output includes full content, read it carefully and completely before proceeding.
+- If the output includes full content, read it completely before proceeding.
 - If the output says UNCHANGED, you already have the required context in this session.
 
 ### Rule 2: The 15-Minute Enforcement
 You must have called zeroskim within the last 15 minutes to run a skill. If you wait too long, the script will BLOCK you. Re-run zeroskim to refresh your context.
 
 ### Rule 3: No Shortcuts
-Skill scripts will hard-block execution if Rule 1 and Rule 2 are not met. No shortcuts. Run zeroskim first. Always.
+Skill scripts will hard-block execution if Rule 1 and Rule 2 are not met. No shortcuts. Run zeroskim first.
 
 ### Rule 4: Complete Every Step
 If your skill has a workflow with required steps (e.g., read comments before posting), use `require_step_done` to verify each step was actually performed:
@@ -262,9 +264,10 @@ If your skill has a workflow with required steps (e.g., read comments before pos
 - No skipping steps. Complete them in order.
 ```
 
-## Quick Start & Usage
+## Quick Start and Usage
 
-**Command Line Usage (Python / Node CLI):**
+Command line usage (Python / Node CLI):
+
 ```bash
 # Read a skill (auto-detects if content has changed)
 zeroskim <skill_name>
@@ -279,27 +282,29 @@ zeroskim <skill_name> --session <session_id>
 zeroskim --list
 ```
 
-**Example Output:**
+Example output:
+
 ```text
 $ zeroskim music-class-summarizer
-✅ UNCHANGED — already read (219 lines)
-📌 Path: /skills/music-class-summarizer/SKILL.md
-📖 Last read: 2026-05-08T12:45:11
-🔑 Hash: f74e5050ca0cbc8a...
-📌 Action: ALREADY IN CONTEXT — Proceed with task.
+UNCHANGED: already read (219 lines)
+Path: /skills/music-class-summarizer/SKILL.md
+Last read: 2026-05-08T12:45:11
+Hash: f74e5050ca0cbc8a...
+Action: ALREADY IN CONTEXT. Proceed with task.
 ```
 
-**Step Completion Gate (Layer 3):**
+Step completion gate (Layer 3):
+
 ```python
 # Python (in your skill script)
 from zeroskim_gate import require_step_done
 
 # Verify a workflow step was actually performed
 require_step_done("my-skill", "read-comments")
-# ✅ Step OK: 'read-comments' found in 2026-05-22.md
+# Step OK: 'read-comments' found in 2026-05-22.md
 
 require_step_done("my-skill", "fetch-data")
-# 🛑 STEP BLOCK: Step 'fetch-data' not found in today's logs
+# STEP BLOCK: Step 'fetch-data' not found in today's logs
 ```
 
 ```javascript
@@ -307,24 +312,28 @@ require_step_done("my-skill", "fetch-data")
 const { requireStepDone } = require('zeroskim');
 
 requireStepDone('my-skill', 'read-comments');
-// ✅ Step OK: 'read-comments' found in 2026-05-22.md
+// Step OK: 'read-comments' found in 2026-05-22.md
 ```
 
-## 🛡 Safety & Auto-Maintenance
+## Safety and Auto-Maintenance
 
-zeroskim is designed for robust, long-running agentic workflows that run for days or weeks unattended:
+zeroskim is built for unattended agent workflows that run for days or weeks:
 
 ### Atomic Writes
-State files are saved using the **atomic write pattern** (`tempfile.mkstemp()` → `os.replace()`). This two-step process guarantees that if the script crashes mid-write (OOM kill, signal, power loss), your state file will **never be corrupted**: you'll either have the old intact version or the new complete version, never a partial write.
+
+State files are saved using `tempfile.mkstemp()` followed by `os.replace()`. If the process crashes mid-write (OOM kill, signal, or power loss), the state file is never left half-written: you get either the previous complete file or the new one.
 
 ### Session-Aware Isolation
-Context is strictly bound to session IDs (`.zeroskim-state-session-xyz789.json`). When a chat session resets, the cache is fresh, which completely prevents hallucinations where the agent falsely claims to remember rules from a previous conversation.
+
+Context is bound to session IDs (`.zeroskim-state-session-xyz789.json`). Starting a new chat session starts with an empty cache, preventing agents from claiming they remember rules from an earlier conversation.
 
 ### Auto Garbage Collection (GC)
-Every time zeroskim runs, it silently triggers `gc_stale_session_states(max_age_days=7)`, which prunes session state files older than 7 days. This keeps your workspace clean without manual maintenance, even with hundreds of concurrent sessions.
+
+Every run calls `gc_stale_session_states(max_age_days=7)` to prune session state files older than 7 days, keeping the workspace clean even with hundreds of sessions.
 
 ### Path Traversal Protection
-Session IDs are strictly sanitized to `[a-zA-Z0-9_-]` only. Any characters outside this set are stripped, preventing arbitrary file writes or directory traversal attacks.
+
+Session IDs are sanitized to `[a-zA-Z0-9_-]` only. Any other character is stripped so a session ID cannot write outside the state directory.
 
 ## License
 
@@ -332,40 +341,40 @@ MIT
 
 ---
 
-# 🇹🇭 zeroskim (ภาษาไทย)
+# zeroskim (ภาษาไทย)
 
-ระบบป้องกัน AI Agent อ่านแบบลวกๆ (Skimming) บังคับให้อ่านกฎ (SKILL.md) ให้จบก่อนเริ่มงานเสมอ เพื่อป้องกันความเสียหายร้ายแรงในระดับ Production
+ระบบป้องกัน AI Agent อ่านไฟล์กฎ (`SKILL.md`) แบบลวกๆ (Skimming) บังคับให้อ่านให้ครบก่อนเริ่มงาน และบล็อกการทำงานทันทีถ้าข้ามขั้นตอนที่กำหนด
 
 ## สถานะ: หยุดพัฒนาแล้ว (October 6, 2026)
 
-ผมหยุดพัฒนา zeroskim แล้ว ตัวโปรเจกต์ทำงานตามหน้าที่จริงของมันครบแล้ว: ผมใช้สองสคริปต์ `zeroskim.py` กับ `zeroskim_gate.py` เป็นด่านตรวจ (hard gate) และตัว validate ในงาน AI agent ของผมเอง `require_zeroskim` ตรวจว่า agent อ่านไฟล์ skill มาภายในกรอบเวลาที่กำหนด ส่วน `require_step_done` ตรวจว่า step ที่บังคับมีร่องรอยอยู่ใน agent log ของวันนี้จริง
+ผมหยุดพัฒนา zeroskim แล้ว ตัวโปรเจคทำงานตามหน้าที่จริงของมันครบแล้ว: ผมใช้สองสคริปต์ `zeroskim.py` กับ `zeroskim_gate.py` เป็น Gate (hard gate) และตัว validate ในงาน AI agent ของผมเอง `require_zeroskim` ตรวจว่า agent อ่านไฟล์ skill มาภายในกรอบเวลาที่กำหนด ส่วน `require_step_done` ตรวจว่า step ที่บังคับมีร่องรอยอยู่ใน agent log ของวันนี้จริง
 
 Package บน pip และ npm คงอยู่ที่ v2.0.0 ซึ่งเป็น release สุดท้าย ถ้ามี bug ที่กระทบการใช้งานของผมเองผมจะแก้ แต่ไม่มี feature ใหม่และไม่มี roadmap
 
 ## ปัญหา
 
-AI agent มักจะเจอปัญหาเดิมๆ ทุกครั้งที่เริ่มต้น Session ใหม่:
+AI agent ที่ใช้ไฟล์ skill มักเจอปัญหาเดิม 4 ข้อทุกครั้งที่เปิด Session ใหม่:
 
-- **ข้ามการอ่านไปเลย** → พลาดรายละเอียดสำคัญ, ใส่ parameter ผิด, ข้ามขั้นตอนการทำงาน
-- **อ่านทุกอย่างซ้ำไปซ้ำมา** → สูญเสีย Token มหาศาลไปกับไฟล์ที่ไม่ได้ถูกแก้ไข
-- **อ่านลวกๆ (Skim)** → ตัวการสำคัญที่ทำให้เกิด Error เงียบ เพราะได้ Context ไปไม่ครบ
-- **แกล้งทำเป็นจำได้ (Hallucination)** → AI หลอนไปเองว่าจำกฎได้ ทั้งที่เพิ่งถูกล้างความจำไป
+| ปัญหา | ผลกระทบ |
+| :--- | :--- |
+| ข้ามการอ่านไปเลย | พลาดรายละเอียดสำคัญ ใส่ parameter ผิด หรือข้ามขั้นตอนการทำงาน |
+| อ่านทุกอย่างซ้ำไปซ้ำมา | เสีย Token จำนวนมากกับไฟล์ที่ไม่ได้เปลี่ยน |
+| อ่านลวกๆ (Skim) | เกิด error แบบหาสาเหตุยากเพราะได้ context ไม่ครบ |
+| แกล้งจำได้ (Hallucination) | AI อ้างว่าจำกฎได้ทั้งที่เพิ่งล้างความจำไป |
 
 ## วิธีแก้: ระบบป้องกัน 3 ชั้น
 
 ### ชั้นที่ 1: Soft Gate (สร้างวินัย)
-zeroskim ทำหน้าที่เป็นแคชอัจฉริยะ:
-- **รันครั้งแรก**: พิมพ์เนื้อหาเต็ม + บันทึก SHA256 Hash
-- **ไฟล์ไม่เปลี่ยน**: พิมพ์สรุป 5 บรรทัด (ช่วยประหยัด Token ได้ถึง ~97%)
-- **แยกตาม Session**: ป้องกันการสับสนระหว่างแชทเก่าและแชทใหม่
+
+zeroskim ทำหน้าที่เป็น cache แยกตาม session รันครั้งแรกจะพิมพ์เนื้อหาเต็มและบันทึก SHA256 hash ถ้ารันซ้ำและไฟล์ไม่เปลี่ยนจะพิมพ์แค่สรุป 5 บรรทัด (ประหยัด Token ได้ ~97%) และแยก state ตาม session เพื่อไม่ให้สับสนระหว่างแชทเก่ากับแชทใหม่
 
 ### ชั้นที่ 2: Hard Gate สำหรับการอ่านไฟล์ (บล็อกในระดับโค้ด)
-ใช้ `require_zeroskim` ติดตั้งไว้ในทุก Skill Script:
-- **กฎ 15 นาที**: AI จะต้องรัน zeroskim มาไม่เกิน 15 นาทีก่อนรันงานจริง มิฉะนั้นสคริปต์จะ **บล็อกการทำงานทันที**
-- **ไม่อนุญาตให้ใช้ทางลัด**: AI ต้องผ่านด่านตรวจก่อนเสมอ ไม่มีข้อยกเว้น
+
+ติด `require_zeroskim` ไว้ในทุก Skill Script ถ้า AI ไม่ได้รัน zeroskim ภายใน 15 นาทีล่าสุด สคริปต์จะบล็อกการทำงานทันที ไม่มีทางลัดให้ข้าม Gate นี้ได้
 
 ### ชั้นที่ 3: Hard Gate สำหรับการทำ Step (`require_step_done`)
-แม้อ่าน SKILL.md แล้ว AI ก็อาจข้าม workflow step ที่บังคับ (เช่น ไม่อ่าน comments ก่อนโพส) `require_step_done` ตรวจสอบว่า step ถูก **ทำจริง** โดยค้นหาชื่อ step ใน agent log ของวันนี้
+
+แม้อ่าน `SKILL.md` แล้ว AI ก็ยังอาจข้าม workflow step ที่บังคับ (เช่น ไม่อ่าน comments ก่อนโพสต์) `require_step_done` ตรวจว่า step นั้นถูกทำจริงโดยค้นหาชื่อ step ใน agent log ของวันนี้
 
 ```python
 from zeroskim_gate import require_zeroskim, require_step_done
@@ -374,15 +383,11 @@ require_zeroskim("my-skill")  # ชั้นที่ 1+2
 require_step_done("my-skill", "read-comments")  # ชั้นที่ 3
 ```
 
-**วิธีทำงาน:**
-1. หาไฟล์ log ของ skill อัตโนมัติ
-2. อ่าน log ของวันนี้
-3. ค้นหาชื่อ step (รองรับ hyphen/underscore/space)
-4. เจอ = ผ่าน, ไม่เจอ = บล็อก
+การทำงานแบ่งเป็น 4 ขั้น: หาไฟล์ log ของ skill อัตโนมัติ, อ่าน log ของวันนี้, ค้นหาชื่อ step (รองรับทั้ง hyphen, underscore และ space), ถ้าเจอให้ผ่าน ถ้าไม่เจอให้บล็อกทันที
 
-## ⚙️ สถาปัตยกรรม (Architecture)
+## สถาปัตยกรรม (Architecture)
 
-zeroskim ทำงานผ่านระบบ **Hash-based Read Gate 3 ขั้นตอน**:
+zeroskim ทำงานผ่าน Hash-based Read Gate 3 ขั้นตอน:
 
 ```text
 ┌─────────────────────────────────────┐
@@ -390,15 +395,15 @@ zeroskim ทำงานผ่านระบบ **Hash-based Read Gate 3 ขั
 └─────────────┬───────────────────────┘
               ▼
 ┌─────────────────────────┐
-│ 1. หาไฟล์ SKILL.md     │ → ค้นหาใน workspace & app skills
-└─────────────┬───────────┘   (รองรับทั้ง - และ _)
+│ 1. หาไฟล์ SKILL.md     │ -> ค้นหาใน workspace & app skills
+└─────────────┬───────────┘    (รองรับทั้ง - และ _)
               ▼
 ┌─────────────────────────┐
-│ 2. คำนวณ SHA256 Hash   │ → อ่านแบบ chunked (8192 bytes)
+│ 2. คำนวณ SHA256 Hash   │ -> อ่านแบบ chunked (8192 bytes)
 └─────────────┬───────────┘
               ▼
 ┌─────────────────────────┐
-│ 3. เปรียบเทียบ State    │ → โหลดไฟล์ state ของ session นี้
+│ 3. เปรียบเทียบ State    │ -> โหลดไฟล์ state ของ session นี้
 └─────────────┬───────────┘
               │
      ┌────────┴────────┐
@@ -412,15 +417,15 @@ zeroskim ทำงานผ่านระบบ **Hash-based Read Gate 3 ขั
 └──────────┘    └──────────────────┘
 ```
 
-### 🔄 3 สถานะการอ่าน (Token Management)
+### 3 สถานะการอ่าน (Token Management)
 
 | สถานะ | เงื่อนไข | Output | Token ที่ใช้ |
 | :--- | :--- | :--- | :--- |
-| **📖 FIRST READ** | ยังไม่เคยอ่านใน session นี้ | เนื้อหาเต็ม | **สูง** (จำเป็น) |
-| **⚠️ CHANGED** | เคยอ่าน แต่ hash เปลี่ยน | เนื้อหาเต็ม | **สูง** (จำเป็น) |
-| **✅ UNCHANGED** | เคยอ่าน และ hash ตรง | Metadata 5 บรรทัดเท่านั้น | **ต่ำมาก** (ประหยัด) |
+| FIRST READ | ยังไม่เคยอ่านใน session นี้ | เนื้อหาเต็ม | สูง (จำเป็น) |
+| ⚠️ CHANGED | เคยอ่าน แต่ hash เปลี่ยน | เนื้อหาเต็ม | สูง (จำเป็น) |
+| ✅ UNCHANGED | เคยอ่าน และ hash ตรง | Metadata 5 บรรทัดเท่านั้น | ต่ำมาก |
 
-### 📦 State Management
+### State Management
 
 ประวัติการอ่านถูกเก็บไว้ใน `.zeroskim-state.json` แยกตาม session:
 
@@ -435,43 +440,51 @@ zeroskim ทำงานผ่านระบบ **Hash-based Read Gate 3 ขั
 }
 ```
 
-## 🛡 ความปลอดภัยและการบำรุงรักษาอัตโนมัติ
+## ความปลอดภัยและการบำรุงรักษาอัตโนมัติ
 
 ### Atomic Writes
-บันทึกไฟล์ State ด้วยรูปแบบ **Atomic Write** (`mkstemp` → `os.replace`) เพื่อรับประกันว่าหากสคริปต์ดับกะทันหัน (OOM kill, signal, ไฟฟ้าดับ) ไฟล์ State จะ **ไม่พังเด็ดขาด** จะได้ไฟล์เก่าที่สมบูรณ์ หรือไฟล์ใหม่ที่สมบูรณ์เสมอ
+
+บันทึกไฟล์ State ด้วยรูปแบบ Atomic Write (`mkstemp` แล้ว `os.replace`) หากสคริปต์ดับกะทันหัน (OOM kill, signal หรือไฟดับ) ไฟล์ State จะไม่เสียหาย จะได้ไฟล์เก่าที่สมบูรณ์หรือไฟล์ใหม่ที่สมบูรณ์เสมอ
 
 ### แยก State ตาม Session
-Context ถูกแยกอย่างเข้มงวดตาม Session ID (`.zeroskim-state-session-xyz789.json`) เมื่อ session ใหม่เริ่มขึ้น cache จะว่างเปล่า ซึ่งช่วยป้องกัน AI ดึงความจำจาก session อื่นมาหลอนผสมกันอย่างเด็ดขาด
+
+Context ถูกแยกตาม Session ID (`.zeroskim-state-session-xyz789.json`) เมื่อ session ใหม่เริ่มขึ้น cache จะว่างเปล่า ป้องกัน AI ดึงความจำจาก session อื่นมาปนกัน
 
 ### Garbage Collection (GC)
-ทุกครั้งที่ zeroskim รัน จะลบไฟล์ State ที่เก่าเกิน 7 วันทิ้งอัตโนมัติ ไม่เปลืองพื้นที่ Workspace แม้จะมี session เป็นร้อยๆ
+
+ทุกครั้งที่ zeroskim รัน จะลบไฟล์ State ที่เก่าเกิน 7 วันทิ้งอัตโนมัติ ไม่เปลืองพื้นที่ Workspace แม้จะมี session เป็นร้อย
 
 ### Path Traversal Protection
-Session ID ถูกกรองเหลือเฉพาะ `[a-zA-Z0-9_-]` เท่านั้น ป้องกันการเขียนไฟล์นอกเส้นทางที่กำหนด
 
-## 📦 การติดตั้ง
+Session ID ถูกกรองเหลือเฉพาะ `[a-zA-Z0-9_-]` เท่านั้น ป้องกันการเขียนไฟล์นอกโฟลเดอร์ที่กำหนด
 
-zeroskim รองรับการติดตั้งแบบ Package มาตรฐานเพื่อความสะดวกสูงสุด
+## การติดตั้ง
+
+ติดตั้งผ่าน package manager หรือดาวน์โหลดสคริปต์ตรงได้เลย
 
 ### Python (ผ่าน pip)
+
 ```bash
 pip install zeroskim
 ```
+
 ```python
 from zeroskim import require_zeroskim
 require_zeroskim("my-skill")  # บล็อกทันทีถ้ายังไม่ได้อ่าน
 ```
 
 ### Node.js (ผ่าน npm)
+
 ```bash
 npm install zeroskim
 ```
+
 ```javascript
 const { requirezeroskim } = require('zeroskim');
 requirezeroskim('my-skill'); // บล็อกทันทีถ้ายังไม่ได้อ่าน
 ```
 
-💡 หากไม่ต้องการติดตั้งผ่าน Package คุณสามารถใช้ `curl` ดึงสคริปต์ไปวางในโปรเจกต์ได้เลย:
+หากไม่ต้องการติดตั้งผ่าน Package ใช้ `curl` ดึงสคริปต์ไปวางในโปรเจคได้เลย:
 
 ```bash
 curl -O https://raw.githubusercontent.com/chunnytechmate/zeroskim/main/zeroskim.py
@@ -480,7 +493,7 @@ curl -O https://raw.githubusercontent.com/chunnytechmate/zeroskim/main/zeroskim_
 
 ### Docker
 
-หาก AI Agent ของคุณรันอยู่ใน Docker Container สามารถตั้งค่า Environment Variables เพื่อให้ zeroskim ทำงานได้ทันที:
+หาก AI Agent รันอยู่ใน Docker Container ตั้งค่า Environment Variables และ mount volume ดังนี้:
 
 ```yaml
 environment:
@@ -495,12 +508,12 @@ volumes:
   - ./local_scripts:/app/scripts        # Mount เพื่อให้ cache คงอยู่ข้าม restart
 ```
 
-## 🚀 Prompt สำหรับตั้งค่า AI Agent (One-Prompt Install)
+## Prompt สำหรับตั้งค่า AI Agent (One-Prompt Install)
 
-คัดลอก Prompt ด้านล่างนี้ไปใส่ใน `AGENTS.md` หรือ System Prompt ของ AI เพื่อสร้างวินัยการอ่านที่เข้มงวด:
+คัดลอก Prompt ด้านล่างไปใส่ใน `AGENTS.md` หรือ System Prompt ของ AI:
 
 ```markdown
-## ⚠️ zeroskim: ระบบ Anti-Skimming (คำสั่งบังคับ)
+## zeroskim: ระบบ Anti-Skimming (คำสั่งบังคับ)
 
 คุณต้องทำตามกฎเหล่านี้ทุกครั้ง ไม่มีข้อยกเว้น การอ่านแบบลวกๆ จะทำให้ระบบพัง
 
@@ -516,7 +529,7 @@ volumes:
 คุณต้องรัน zeroskim มาไม่เกิน 15 นาทีก่อนที่จะเรียกใช้ Skill หากคุณทิ้งช่วงนานเกินไป สคริปต์จะ BLOCK คุณทันที ให้คุณรัน zeroskim ใหม่อีกครั้งเพื่อรีเฟรชความจำ
 
 ### กฎข้อที่ 3: ห้ามแอบข้ามขั้นตอน
-Skill Scripts ถูกเขียนไว้ให้บล็อกการทำงานทันทีหากคุณไม่ทำตามกฎข้อ 1 และ 2 ไม่มีทางลัด คุณต้องรัน zeroskim ก่อนเสมอ!
+Skill Scripts ถูกเขียนไว้ให้บล็อกการทำงานทันทีหากคุณไม่ทำตามกฎข้อ 1 และ 2 ไม่มีทางลัด คุณต้องรัน zeroskim ก่อนเสมอ
 
 ### กฎข้อที่ 4: ทำทุก Step ให้ครบ
 หาก Skill ของคุณมี workflow ที่บังคับ step (เช่น ต้องอ่าน comments ก่อนโพสต์) ให้ใช้ `require_step_done` ตรวจสอบว่าแต่ละ step ถูกทำจริง:
@@ -533,4 +546,4 @@ MIT
 
 ---
 
-_Created by [Chunny](https://github.com/chunnytechmate) | Built for AI Agents & [OpenClaw](https://openclaw.ai/)_
+Created by [Chunny](https://github.com/chunnytechmate) | Built for AI Agents & [OpenClaw](https://openclaw.ai/)
